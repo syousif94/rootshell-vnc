@@ -409,8 +409,30 @@ public final class VNCFileTransferController {
         }
     }
 
+    /// Drops local files on the remote screen at framebuffer `x`, `y`, as if
+    /// they had been dragged there: the Mac puts them in the Finder folder or
+    /// on the desktop under that point. For hosts without a drag source, such
+    /// as a file picker. Progress and errors appear in ``transfers``.
+    @discardableResult
+    public func dropFiles(_ urls: [URL], x: UInt16, y: UInt16) async -> Bool {
+        guard !urls.isEmpty,
+              beginUploadDrag(names: urls.map(\.lastPathComponent), x: x, y: y) else { return false }
+        // A real drag takes a moment between entering and dropping; the Mac's
+        // drag helper needs it to pick up the drag at the pointer.
+        try? await Task.sleep(for: .milliseconds(400))
+        moveUploadDrag(x: x, y: y)
+        try? await Task.sleep(for: .milliseconds(150))
+        let providers = urls.compactMap { NSItemProvider(contentsOf: $0) }
+        guard providers.count == urls.count else {
+            cancelUploadDrag()
+            return false
+        }
+        dropUpload(itemProviders: providers, x: x, y: y)
+        return true
+    }
+
     /// Uploads local items straight into a folder on the Mac, without a drag.
-    func upload(_ urls: [URL], toRemoteFolder destination: String) {
+    public func upload(_ urls: [URL], toRemoteFolder destination: String) {
         let transfer = VNCFileTransfer(
             id: UUID(),
             direction: .upload,
